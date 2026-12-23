@@ -2,6 +2,7 @@ import express from "express";
 import pgClient from "../db.js";
 import authentication from "../Middlewares/ManagerAuthentication.js";
 import RolesAuthorization from "../Middlewares/RolesAuthorization.js";
+import OwnDataOnly from "../Middlewares/OwnDataOnly.js";
 import pg from "pg";
 
 pg.types.setTypeParser(1082, (value) => value);
@@ -12,7 +13,7 @@ const ManagerRoutes = express.Router();
 ManagerRoutes.use(authentication);
 
 // Employees use these two as well, so they come before the manager check
-ManagerRoutes.get("/notifications/:id", async (req, res) => {
+ManagerRoutes.get("/notifications/:id", OwnDataOnly, async (req, res) => {
   try {
     const result = await pgClient.query(
       "SELECT * FROM notifications where user_id = $1 AND status = 'not read' ORDER BY notification_date DESC",
@@ -27,8 +28,8 @@ ManagerRoutes.get("/notifications/:id", async (req, res) => {
 ManagerRoutes.patch("/notifications/:id", async (req, res) => {
   try {
     const result = await pgClient.query(
-      "UPDATE notifications SET status = 'read' WHERE id = $1 RETURNING *",
-      [req.params.id],
+      "UPDATE notifications SET status = 'read' WHERE id = $1 AND user_id = $2 RETURNING *",
+      [req.params.id, req.user.id],
     );
     if (result.rows.length === 0) {
       return res.status(400).json({ message: "Notification not found" });
@@ -42,7 +43,7 @@ ManagerRoutes.patch("/notifications/:id", async (req, res) => {
 // Every route below also needs the manager role
 ManagerRoutes.use(RolesAuthorization("manager"));
 
-ManagerRoutes.get("/:id/stats", async (req, res) => {
+ManagerRoutes.get("/:id/stats", OwnDataOnly, async (req, res) => {
   try {
     const result = await pgClient.query(
       "SELECT COUNT(*) as total_tasks, COUNT(*) FILTER(WHERE status = 'pending' AND NOT(deadline::date < CURRENT_DATE)) AS pending_tasks, COUNT(*) FILTER(WHERE status = 'in progress') AS in_progress_tasks, COUNT(*) FILTER(WHERE status = 'completed') AS completed_tasks, COUNT(*) FILTER(WHERE deadline < CURRENT_DATE AND status != 'completed') AS overdue_tasks FROM tasks where assigned_by_id = $1",
@@ -67,7 +68,7 @@ ManagerRoutes.get("/:id/stats", async (req, res) => {
   }
 });
 
-ManagerRoutes.get("/:id/tasks", async (req, res) => {
+ManagerRoutes.get("/:id/tasks", OwnDataOnly, async (req, res) => {
   try {
     const result = await pgClient.query(
       `SELECT 
@@ -91,7 +92,7 @@ ManagerRoutes.get("/:id/tasks", async (req, res) => {
   }
 });
 
-ManagerRoutes.post("/:id", async (req, res) => {
+ManagerRoutes.post("/:id", OwnDataOnly, async (req, res) => {
   const { title, description, assigned_to_id, deadline, priority } = req.body;
   try {
     const today = new Date();
@@ -122,7 +123,7 @@ ManagerRoutes.put("/tasks/:taskId", async (req, res) => {
   const { title, description, assigned_to_id, deadline, priority } = req.body;
   try {
     const result = await pgClient.query(
-      "UPDATE tasks SET title = $1, description = $2, assigned_to_id = $3, deadline = $4::date, priority = $5 WHERE id = $6 RETURNING *",
+      "UPDATE tasks SET title = $1, description = $2, assigned_to_id = $3, deadline = $4::date, priority = $5 WHERE id = $6 AND assigned_by_id = $7 RETURNING *",
       [
         title,
         description,
@@ -130,6 +131,7 @@ ManagerRoutes.put("/tasks/:taskId", async (req, res) => {
         deadline,
         priority,
         req.params.taskId,
+        req.user.id,
       ],
     );
     if (result.rows.length === 0) {
@@ -150,12 +152,12 @@ ManagerRoutes.put("/tasks/:taskId", async (req, res) => {
 ManagerRoutes.delete("/tasks/:taskId", async (req, res) => {
   try {
      await pgClient.query(
-      "DELETE FROM notifications WHERE task_id = $1",
-      [req.params.taskId]
+      "DELETE FROM notifications WHERE task_id IN (SELECT id FROM tasks WHERE id = $1 AND assigned_by_id = $2)",
+      [req.params.taskId, req.user.id]
     );
     const result = await pgClient.query(
-      "DELETE FROM tasks WHERE id = $1 RETURNING *",
-      [req.params.taskId],
+      "DELETE FROM tasks WHERE id = $1 AND assigned_by_id = $2 RETURNING *",
+      [req.params.taskId, req.user.id],
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Task not found" });
@@ -181,8 +183,8 @@ ManagerRoutes.patch("/:id", async (req, res) => {
   const { feedback_message } = req.body;
   try {
     const result = await pgClient.query(
-      "UPDATE tasks SET feedback_message = $1 where id = $2 RETURNING *",
-      [feedback_message, req.params.id],
+      "UPDATE tasks SET feedback_message = $1 where id = $2 AND assigned_by_id = $3 RETURNING *",
+      [feedback_message, req.params.id, req.user.id],
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Task not found" });

@@ -2,6 +2,7 @@ import express from "express";
 import pgClient from "../db.js";
 import authentication from "../Middlewares/ManagerAuthentication.js";
 import RolesAuthorization from "../Middlewares/RolesAuthorization.js";
+import OwnDataOnly from "../Middlewares/OwnDataOnly.js";
 
 const EmployeeRoutes = express.Router();
 
@@ -10,7 +11,7 @@ EmployeeRoutes.use(authentication);
 // ...and the employee role
 EmployeeRoutes.use(RolesAuthorization("employee"));
 
-EmployeeRoutes.get("/:id/tasks", async (req, res) => {
+EmployeeRoutes.get("/:id/tasks", OwnDataOnly, async (req, res) => {
   try {
     const result = await pgClient.query(
       "SELECT tasks.id, tasks.title, tasks.deadline, tasks.status, tasks.feedback_message, tasks.priority, u.full_name AS assigned_by_name from tasks JOIN users u ON tasks.assigned_by_id = u.id WHERE tasks.assigned_to_id = $1 AND NOT (tasks.deadline::date < CURRENT_DATE AND tasks.status != 'completed') ORDER BY tasks.deadline ASC",
@@ -22,7 +23,7 @@ EmployeeRoutes.get("/:id/tasks", async (req, res) => {
   }
 });
 
-EmployeeRoutes.put("/:id", async (req, res) => {
+EmployeeRoutes.put("/:id", OwnDataOnly, async (req, res) => {
   const { full_name, email, password } = req.body;
 
   try {
@@ -39,7 +40,7 @@ EmployeeRoutes.put("/:id", async (req, res) => {
   }
 });
 
-EmployeeRoutes.get("/:id/stats", async (req, res) => {
+EmployeeRoutes.get("/:id/stats", OwnDataOnly, async (req, res) => {
   try {
     const result = await pgClient.query(
       "SELECT COUNT(*) AS total_tasks, COUNT(*) FILTER(WHERE status = 'completed') AS completed_tasks FROM tasks WHERE assigned_to_id = $1",
@@ -61,8 +62,8 @@ EmployeeRoutes.patch("/tasks/:taskId", async (req, res) => {
   const { status } = req.body;
   try {
     const result = await pgClient.query(
-      "UPDATE tasks SET status = $1 WHERE id = $2 RETURNING *",
-      [status, req.params.taskId]
+      "UPDATE tasks SET status = $1 WHERE id = $2 AND assigned_to_id = $3 RETURNING *",
+      [status, req.params.taskId, req.user.id]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Task not found" });
@@ -78,7 +79,7 @@ EmployeeRoutes.patch("/tasks/:taskId", async (req, res) => {
   }
 });
 
-EmployeeRoutes.get("/:id", async(req, res)=>{
+EmployeeRoutes.get("/:id", OwnDataOnly, async(req, res)=>{
   try{
     const result = await pgClient.query("SELECT * FROM users WHERE id = $1", [req.params.id])
     if(result.rows.length === 0){
