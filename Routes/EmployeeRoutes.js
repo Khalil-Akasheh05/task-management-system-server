@@ -5,6 +5,11 @@ import RolesAuthorization from "../Middlewares/RolesAuthorization.js";
 
 const EmployeeRoutes = express.Router();
 
+// Every route below needs a valid login token
+EmployeeRoutes.use(authentication);
+// ...and the employee role
+EmployeeRoutes.use(RolesAuthorization("employee"));
+
 EmployeeRoutes.get("/:id/tasks", async (req, res) => {
   try {
     const result = await pgClient.query(
@@ -84,8 +89,5 @@ EmployeeRoutes.get("/:id", async(req, res)=>{
     res.status(500).json({error: err.message})
   }
 })
-
-EmployeeRoutes.use(authentication);
-EmployeeRoutes.use(RolesAuthorization("employee"));
 
 export default EmployeeRoutes;

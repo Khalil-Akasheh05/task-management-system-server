@@ -8,6 +8,40 @@ pg.types.setTypeParser(1082, (value) => value);
 
 const ManagerRoutes = express.Router();
 
+// Every route below needs a valid login token
+ManagerRoutes.use(authentication);
+
+// Employees use these two as well, so they come before the manager check
+ManagerRoutes.get("/notifications/:id", async (req, res) => {
+  try {
+    const result = await pgClient.query(
+      "SELECT * FROM notifications where user_id = $1 AND status = 'not read' ORDER BY notification_date DESC",
+      [req.params.id],
+    );
+    res.status(200).json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+ManagerRoutes.patch("/notifications/:id", async (req, res) => {
+  try {
+    const result = await pgClient.query(
+      "UPDATE notifications SET status = 'read' WHERE id = $1 RETURNING *",
+      [req.params.id],
+    );
+    if (result.rows.length === 0) {
+      return res.status(400).json({ message: "Notification not found" });
+    }
+    res.status(200).json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Every route below also needs the manager role
+ManagerRoutes.use(RolesAuthorization("manager"));
+
 ManagerRoutes.get("/:id/stats", async (req, res) => {
   try {
     const result = await pgClient.query(
@@ -173,35 +207,5 @@ ManagerRoutes.get("/tasks/:taskId", authentication, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
-ManagerRoutes.get("/notifications/:id", async (req, res) => {
-  try {
-    const result = await pgClient.query(
-      "SELECT * FROM notifications where user_id = $1 AND status = 'not read' ORDER BY notification_date DESC",
-      [req.params.id],
-    );
-    res.status(200).json(result.rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-ManagerRoutes.patch("/notifications/:id", async (req, res) => {
-  try {
-    const result = await pgClient.query(
-      "UPDATE notifications SET status = 'read' WHERE id = $1 RETURNING *",
-      [req.params.id],
-    );
-    if (result.rows.length === 0) {
-      return res.status(400).json({ message: "Notification not found" });
-    }
-    res.status(200).json(result.rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-ManagerRoutes.use(authentication);
-ManagerRoutes.use(RolesAuthorization("manager"));
 
 export default ManagerRoutes;

@@ -5,6 +5,11 @@ import authentication from "../Middlewares/ManagerAuthentication.js";
 
 const AdminRoutes = express.Router();
 
+// Every route below needs a valid login token
+AdminRoutes.use(authentication);
+// ...and the admin role
+AdminRoutes.use(RolesAuthorization("admin"));
+
 AdminRoutes.post("/", async (req, res) => {
   const { full_name, email, password, role } = req.body;
   if(!full_name || !email || !password || !role){
@@ -73,9 +78,5 @@ AdminRoutes.get("/:id", async(req, res)=>{
     res.status(500).json({error: err.message})
   }
 })
-
-AdminRoutes.use(authentication);
-AdminRoutes.use(RolesAuthorization("admin"));
-
 
 export default AdminRoutes;
